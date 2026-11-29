@@ -132,7 +132,7 @@ PDF リンクは、画面で選んだ向きの PDF をその場で作って返�
 
 footprintsシナリオの`second_animal`・`reveal_direct`・`fourth_animal`は、標準の`generate()`（参照画像1枚＋テキストのみ）では足あとの形（プーの丸い肉球と参加者の靴底）や配置が安定しなかったため、一時スクリプトで追加の参照画像を渡しながら生成した（2026-11-05、`storybook_illustrations.py`本体には未反映）。
 
-- `assets/storybook/footprints/paw_print_reference.png`・`shoe_print_reference.png`：それぞれ足あとの形だけを左右ペアで描かせた参照画像。`second_animal`・`reveal_direct`・`fourth_animal`の生成時、追加の入力画像として渡した。今後の作り直しでも使える。
+- `assets/storybook/footprints/paw_print_reference.png`・`oval_print_reference.png`：それぞれプーの肉球と参加者の足あとの形だけを左右ペアで描かせた参照画像。今後の作り直しでも使える。`second_animal`・`reveal_direct`・`fourth_animal`は当初、参加者の足あとを靴底の形にした`shoe_print_reference.png`を追加の入力画像として渡して生成したが、同日`fourth_animal`の靴底を単純な楕円に描き直し、参照画像も`oval_print_reference.png`に置き換えた（a432a297。`shoe_print_reference.png`は削除済み）。
 - `fourth_animal`は、使用者が別途用意した手描きのレイアウト案（黒いアイコンで足あとの配置だけを示した画像）を**レイアウト専用の参照画像**として渡し、「この配置のまま、描き方だけ絵本のスタイルに直して」と指示する方法（スタイル変換）で安定した。テキストだけで「不規則に散らばらせて」と指示しても、モデルは対称なグリッド状にしてしまう癖があった。`second_animal`・`reveal_direct`も同じレイアウト画像を使って作り直した。
 - `reveal_direct`は、`participant_presence`（読者は手だけ画面端から出す）の既定が「プーが読者と手をつなぐ」ように誤読されたため、`scene_prompt(..., reader_hand=False)`で読者の手を完全に消し、「プー自身が自分の足を持ち上げて自分の足あとと見比べる」構図に直した。
 - `ask_appearance`は、プーが考え中であることを示す吹き出し（中に想像した生き物の絵）を入れたいという要望があったが、`scene_prompt()`は常に「吹き出し禁止」を指示に含めるため、この1枚だけは`scene_prompt()`を使わず、吹き出しを明示的に許可する独自のプロンプトで生成した。
