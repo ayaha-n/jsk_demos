@@ -155,7 +155,7 @@ Model-output quality, state retention across generated turns, and the LLM evalua
 │   ├── scenarios.py                 # Scenario registry and event delays
 │   ├── run.py                       # Menu to start the Web UI or the robot
 │   ├── web_server.py                # Web chat UI server
-│   ├── public_tunnel.py             # Cloudflare quick tunnel for --public
+│   ├── public_tunnel.py             # Cloudflare quick tunnel or Tailscale Funnel for --public
 │   ├── storybook.py                 # Session -> picture-book pages (narration, layout)
 │   ├── storybook_live.py            # Live book on the tablet / PNG preview
 │   ├── storybook_render.py          # Log -> PDF (and page PNGs)

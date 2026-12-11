@@ -91,6 +91,7 @@ def _flags(section: Settings, options: set[str], keys: tuple[str, ...]) -> list[
 
 
 PAPER_LABELS = {"hagaki": "はがき", "l": "L判"}
+VIA_LABELS = {"cloudflare": "Cloudflare quick tunnel", "tailscale": "Tailscale Funnel"}
 
 
 def _postcard_size(section: Settings, options: set[str]) -> list[str]:
@@ -103,6 +104,8 @@ def build_web_argv(web: Settings, options: set[str], crowd_scenarios: frozenset[
     argv = ["--scenario", web["scenario"], "--port", str(web["port"])]
     argv += _flags(web, options, ("public", "storybook_generate", "postcards", "storybook_eink", "ros_relay"))
     argv += _postcard_size(web, options)
+    if web.get("public") and "public_via" in options and web.get("public_via", "cloudflare") != "cloudflare":
+        argv += ["--public-via", web["public_via"]]
     if web.get("crowdsourcing") and web["scenario"] in crowd_scenarios:
         argv.append("--crowdsourcing")
         if web.get("passphrase", "").strip() and "passphrase" in options:
@@ -237,6 +240,9 @@ def menu_items(settings: Settings, options: dict[str, set[str]], crowd_scenarios
         web_options = options["web"]
         items.append(_item("port", "ポート", str(section["port"]), "number"))
         items.append(_item("public", "公開する（--public）", on("public"), "flag"))
+        if section.get("public") and "public_via" in web_options:
+            items.append(_item("public_via", "  公開の経路",
+                               VIA_LABELS.get(section.get("public_via", "cloudflare"), "?"), "via"))
         if section["scenario"] in crowd_scenarios:
             items.append(_item("crowdsourcing", "クラウドソーシング", on("crowdsourcing"), "flag"))
             if section.get("crowdsourcing"):
@@ -287,6 +293,10 @@ def change(settings: Settings, item: dict, scenarios: list[str],
         settings["target"] = "robot" if settings["target"] == "web" else "web"
     elif kind == "flag":
         section[key] = not section.get(key)
+    elif kind == "via":
+        ways = list(VIA_LABELS)
+        current = ways.index(section.get(key)) if section.get(key) in ways else 0
+        section[key] = ways[(current + 1) % len(ways)]
     elif kind == "paper":
         sizes = list(PAPER_LABELS)
         current = sizes.index(section.get(key, "l")) if section.get(key) in sizes else -1
