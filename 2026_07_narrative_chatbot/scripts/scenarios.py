@@ -228,7 +228,7 @@ def _footprints() -> Scenario:
         FOOTPRINTS_INTERPRET_EXAMPLES,
         FOOTPRINTS_MODE_EXAMPLES,
         FOOTPRINTS_OPENING_LINE,
-        FOOTPRINTS_POOH_PREFERENCES,
+        FOOTPRINTS_RUNTIME_POOH_PREFERENCES,
         FOOTPRINTS_RESPONSE_EXAMPLES,
         FOOTPRINTS_SITUATION,
         FOOTPRINTS_TRAINSET,
@@ -275,7 +275,7 @@ def _footprints() -> Scenario:
             speech_seconds=estimate_speech_seconds,
             awaiting_quiet_seconds=FOOTPRINTS_AWAITING_REPLY_QUIET_SECONDS,
         ),
-        pooh_preferences=FOOTPRINTS_POOH_PREFERENCES,
+        pooh_preferences=FOOTPRINTS_RUNTIME_POOH_PREFERENCES,
         # 「プー，さっき何かを見つけたって言っていたよね．どうしたの？」
         start_cues=(("見つけた", "どうした"),),
         classify_signature=FootprintsAnalyzeInteraction,
