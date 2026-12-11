@@ -62,6 +62,28 @@ python scripts/web_server.py --scenario eeyore_birthday --storybook-eink --publi
   chmod +x .tools/cloudflared
   ```
 
+### Tailscale Funnel（--public-via tailscale）
+
+quick tunnel は接続元の IP ごとに作れる数に制限がある。大学の NAT のように多くの PC が同じアドレスで外に出ていると、`429 Tunnelstore request failed` で長いあいだ作れないことがある（このとき「cloudflared が公開アドレスを出す前に終了しました」）。`--public-via tailscale` にすると、quick tunnel の代わりに [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) で公開する。この制限はなく、アドレスも固定（`https://<PC名>.<tailnet>.ts.net`）。`run.py` の既定はこちら（「公開の経路」で切り替え）。
+
+```bash
+python scripts/web_server.py --scenario footprints --public --public-via tailscale
+# 公開URL: https://<PC名>.<tailnet>.ts.net/?token=<キー>
+python scripts/web_server.py --scenario eeyore_birthday --port 8081 --public --public-via tailscale
+# 公開URL: https://<PC名>.<tailnet>.ts.net:8443/?token=<キー>
+```
+
+- Funnel が使えるポートは 443・8443・10000 だけ。シナリオごとに footprints 443、eeyore_birthday 8443、tea_party 10000 を使うので、同時に動かせる（`--funnel-port` で変更可）。
+- `tailscale funnel` を前面で動かし、サーバを止めるとその公開も止まる。過去ログを外から見せない仕組み（公開専用のポート）は quick tunnel と同じ。
+- 下の固定リンクもそのまま使える（行き先が ts.net になる）。
+
+一度だけの準備:
+
+1. この PC を Tailscale につなぐ（`tailscale up`）。
+2. [管理画面](https://login.tailscale.com/admin/dns)の DNS で MagicDNS と **HTTPS Certificates** を有効にする。
+3. [Access controls](https://login.tailscale.com/admin/acls) の `nodeAttrs` で、この PC（または自分）に `funnel` を許可する（例: `{"target": ["autogroup:member"], "attr": ["funnel"]}`）。有効でないまま起動すると、有効にするためのページのアドレスを出して止まる。
+4. sudo なしで使えるようにする: `sudo tailscale set --operator=$USER`
+
 ### 固定リンク（任意）
 
 quick tunnel のアドレスは起動ごとに変わる。固定のリンクを配りたいときは、Cloudflare Workers（無料）に転送役を置く（`scripts/public_link.py`）。リンクはシナリオごとに `https://<名前>.<サブドメイン>.workers.dev/<シナリオ>/?token=<キー>`（例: `…/footprints/?token=…`、`…/eeyore_birthday/?token=…`）で、名前もサブドメインも自分で決めるので、個人のアカウント名は出ない。開くと、そのシナリオで動いているサーバのトンネルへ、残りのパスと `?token=` を付けたまま転送する。

@@ -86,6 +86,20 @@ class LaunchTest(unittest.TestCase):
             settings[target]["postcards"] = False  # no paper without postcards
             self.assertNotIn("--postcard-size", self.command(settings)[1])
 
+    def test_the_public_route_is_chosen_in_the_menu(self):
+        scenarios = ["eeyore_birthday", "footprints", "tea_party"]
+        settings = self.settings(public=True)
+        via = next(item for item in launch.menu_items(settings, self.options, self.crowd, scenarios)
+                   if item["key"] == "public_via")
+        self.assertEqual(via["value"], "Tailscale Funnel")  # the shared default
+        self.assertEqual(web_server.parse_args(self.command(settings)[1]).public_via, "tailscale")
+        launch.change(settings, via, scenarios)
+        self.assertEqual(web_server.parse_args(self.command(settings)[1]).public_via, "cloudflare")
+        settings = self.settings(public=False)
+        self.assertNotIn("--public-via", self.command(settings)[1])
+        self.assertFalse(any(item["key"] == "public_via"
+                             for item in launch.menu_items(settings, self.options, self.crowd, scenarios)))
+
     def test_the_passphrase_is_kept_locally_not_in_the_shared_defaults(self):
         self.assertNotIn("passphrase", DEFAULTS_TEXT)
         launch.save_local(self.settings(passphrase="アイコトバ"), self.local)

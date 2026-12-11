@@ -4,6 +4,7 @@
     "scenario": "footprints",
     "ports": {"footprints": 8080, "eeyore_birthday": 8081, "tea_party": 8082},
     "public": true,
+    "public_via": "tailscale",
     "crowdsourcing": true,
     "end_after_minutes": 10,
     "storybook_generate": true,
