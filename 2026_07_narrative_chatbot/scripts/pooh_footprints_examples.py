@@ -541,6 +541,15 @@ FOOTPRINTS_POOH_PREFERENCES = {
     NAMING_TOPIC: "あしあとが茂みのまわりをぐるぐる回っていて、うずうずしてる感じがするから、「ウズウズ」って呼びたいな。",
     APPEARANCE_UNRESOLVED: "ふわふわの茶色い毛で、まん丸い生き物だと思う。",
 }
+# 実行時だけ足す好み。足あとはじつはプーと参加者のもの（同じ大きさ）なので、
+# 正体がわかるまでに「小さな動物」「半分くらい」と大きさを決めつけると結末と
+# 食い違う。「ぼくたちと同じ大きさ」は種明かしの手がかり（reveal_hint）なので、
+# 先には言わない。学習例（FOOTPRINTS_RESPONSE_EXAMPLES）には入れないので、
+# cache_hash も、コンパイル済みプログラムも変わらない。
+FOOTPRINTS_RUNTIME_POOH_PREFERENCES = {
+    **FOOTPRINTS_POOH_PREFERENCES,
+    IDENTITY_UNRESOLVED: "足あとの大きさは、大きすぎも小さすぎもしない、ふつうくらいだと思うな。",
+}
 
 
 FOOTPRINTS_MODE_EXAMPLES = build_mode_examples(

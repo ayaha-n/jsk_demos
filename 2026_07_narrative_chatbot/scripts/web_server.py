@@ -33,11 +33,16 @@ from aiohttp import WSMsgType, web
 from crowdsourcing import (IDLE_CLOSE_EVENTS, SUPPORTED_SCENARIOS, Progress,
                           ProgressStore, book_ready, book_revision, reached_goal, timestamp)
 from web_tts import TTSCache, TTSConfig
+from public_tunnel import FUNNEL_PORTS
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 WEB_ROOT = PROJECT_ROOT / "web"
 DEFAULT_SESSION_TTL_SECONDS = 600.0
 DEFAULT_MAX_SESSIONS = 50
+PUBLIC_VIA = ("cloudflare", "tailscale")
+# Tailscale Funnel serves on its few HTTPS ports only; one per scenario, so
+# the servers can run side by side.
+FUNNEL_PORT_BY_SCENARIO = {"footprints": 443, "eeyore_birthday": 8443, "tea_party": 10000}
 SWEEP_INTERVAL_SECONDS = 30.0
 MAX_INPUT_CHARS = 500
 TOUCH_PARTS = frozenset({"頭", "右腕", "左腕", "おなか", "右足", "左足"})
@@ -1205,6 +1210,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--public", action="store_true",
                         help="Cloudflare quick tunnel で公開用HTTPS URLを出す（キー付き、終了で停止）。"
                              "公開経由では過去ログとタブレットは使えない。")
+    parser.add_argument("--public-via", choices=PUBLIC_VIA, default="cloudflare",
+                        help="--public の経路。cloudflare: quick tunnel（アカウント不要、アドレスは毎回変わる）。"
+                             "tailscale: Tailscale Funnel（https://<PC名>.<tailnet>.ts.net、固定）。")
+    parser.add_argument("--funnel-port", type=int, choices=FUNNEL_PORTS, default=None,
+                        help="--public-via tailscale の HTTPS ポート。既定はシナリオごと"
+                             "（" + "、".join(f"{k} {v}" for k, v in FUNNEL_PORT_BY_SCENARIO.items()) + "）。")
     from pooh_narrative_dspy import add_language_argument, add_storybook_arguments
 
     add_language_argument(parser)
@@ -1232,14 +1243,10 @@ def main() -> int:
     if error is not None:
         print(f"エラー: {error}", file=sys.stderr)
         return 1
-    cloudflared = None
+    tunnel = None
     if args.public:
-        from public_tunnel import find_cloudflared
-
-        cloudflared = find_cloudflared()
-        if cloudflared is None:
-            print("エラー: --public には cloudflared が必要です（PATH か .tools/cloudflared。"
-                  "README の「Publish the Web UI」を参照）。", file=sys.stderr)
+        tunnel = public_tunnel_for(args)
+        if tunnel is None:
             return 1
     try:
         factory, scenario_title, scene_intro, listeners = build_factory(args)
@@ -1274,10 +1281,10 @@ def main() -> int:
     print(f"聞き間違いの訂正（この PC から）: http://127.0.0.1:{args.port}/corrections"
           + (f"?token={access_token}" if access_token else ""))
     try:
-        if cloudflared is None:
+        if tunnel is None:
             web.run_app(app, host=args.host, port=args.port, print=None)
         else:
-            asyncio.run(serve_public(app, args.host, args.port, cloudflared, suffix, args.scenario))
+            asyncio.run(serve_public(app, args.host, args.port, tunnel, suffix, args.scenario))
     except KeyboardInterrupt:
         pass
     except Exception as exc:
@@ -1290,23 +1297,45 @@ def main() -> int:
     return 0
 
 
+def public_tunnel_for(args: argparse.Namespace) -> Any:
+    """The tunnel --public uses (public_tunnel), or None after saying why
+    there is none."""
+    import public_tunnel
+
+    if args.public_via == "tailscale":
+        executable = public_tunnel.find_tailscale()
+        if executable is None:
+            print("エラー: --public-via tailscale には tailscale が必要です（docs/web_ui.md）。", file=sys.stderr)
+            return None
+        port = args.funnel_port or FUNNEL_PORT_BY_SCENARIO.get(args.scenario, FUNNEL_PORTS[0])
+        return public_tunnel.TailscaleFunnel(executable, port)
+    executable = public_tunnel.find_cloudflared()
+    if executable is None:
+        print("エラー: --public には cloudflared が必要です（PATH か .tools/cloudflared。"
+              "README の「Publish the Web UI」を参照）。", file=sys.stderr)
+        return None
+    return public_tunnel.QuickTunnel(executable)
+
+
 async def serve_public(
-    app: web.Application, host: str, port: int, cloudflared: str, suffix: str,
+    app: web.Application, host: str, port: int, tunnel: Any, suffix: str,
     scenario: str = "",
 ) -> None:
-    """Serve as usual, plus a public HTTPS address through a quick tunnel.
+    """Serve as usual, plus a public HTTPS address through a tunnel
+    (public_tunnel; a path is taken as cloudflared's).
 
     The tunnel gets a loopback port of its own: requests arriving there are
     treated as coming from outside (no past logs, no tablet), even though
-    cloudflared connects from 127.0.0.1. The tunnel ends with the server."""
+    the tunnel connects from 127.0.0.1. The tunnel ends with the server."""
     from public_tunnel import QuickTunnel
 
+    if isinstance(tunnel, str):
+        tunnel = QuickTunnel(tunnel)
     tunnel_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     tunnel_socket.bind(("127.0.0.1", 0))
     app[PUBLIC_PORT_KEY] = tunnel_socket.getsockname()[1]
     runner = web.AppRunner(app)
     await runner.setup()
-    tunnel = QuickTunnel(cloudflared)
     link = None
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -1329,7 +1358,7 @@ async def serve_public(
         if not stop.is_set():
             # Serving on without it would look published while it is not.
             raise RuntimeError(
-                f"公開トンネル（cloudflared）が終了しました（終了コード {tunnel_ended.result()}）。"
+                f"公開トンネル（{tunnel.name}）が終了しました（終了コード {tunnel_ended.result()}）。"
                 "公開URLは使えないので、サーバも止めます。"
             )
     finally:

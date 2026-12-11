@@ -11,6 +11,7 @@ import stat
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -62,6 +63,91 @@ class QuickTunnelTests(unittest.IsolatedAsyncioTestCase):
             tunnel = public_tunnel.QuickTunnel(fake_cloudflared(Path(directory), print_url=False))
             with self.assertRaises(RuntimeError):
                 await tunnel.start(4321)
+
+
+FUNNEL_HOST = "pc-1.tail0000.ts.net"
+
+
+def fake_tailscale(directory: Path, *, funnel: str = "serve", running: bool = True) -> str:
+    """A tailscale whose status names this machine and whose funnel either
+    serves (prints the address and waits), asks for Funnel to be turned on,
+    or exits refusing."""
+    script = directory / "tailscale"
+    state = "Running" if running else "Stopped"
+    status = json.dumps({"BackendState": state, "Self": {"DNSName": FUNNEL_HOST + "."}})
+    body = {
+        "serve": ['echo "Available on the internet:"', 'echo ""', 'echo "https://$ADDR/"',
+                  'echo "|-- proxy $3"', 'echo $$ > "$DIR/pid"', "exec sleep 300"],
+        "enable": ['echo "Funnel is not enabled on your tailnet."',
+                   'echo "To enable, visit:"', 'echo "  https://login.tailscale.com/f/funnel?node=abc"',
+                   "exec sleep 300"],
+        "denied": ['echo "Access denied: serve config denied" >&2', "exit 1"],
+    }[funnel]
+    lines = [
+        "#!/bin/sh",
+        f'DIR="{directory}"',
+        f"if [ \"$1\" = status ]; then echo '{status}'; exit 0; fi",
+        'echo "$@" > "$DIR/args"',
+        'PORT=${2#--https=}',
+        f'if [ "$PORT" = 443 ]; then ADDR={FUNNEL_HOST}; else ADDR={FUNNEL_HOST}:$PORT; fi',
+        *body,
+    ]
+    script.write_text("\n".join(lines) + "\n")
+    script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    return str(script)
+
+
+class TailscaleFunnelTests(unittest.IsolatedAsyncioTestCase):
+    async def test_serves_the_machines_fixed_address_on_the_chosen_port(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for port, address in ((443, f"https://{FUNNEL_HOST}"), (8443, f"https://{FUNNEL_HOST}:8443")):
+                tunnel = public_tunnel.TailscaleFunnel(fake_tailscale(Path(directory)), port)
+                self.assertEqual(await tunnel.start(4321), address)
+                self.assertEqual((Path(directory) / "args").read_text().split(),
+                                 ["funnel", f"--https={port}", "http://127.0.0.1:4321"])
+                process = tunnel.process
+                await tunnel.stop()
+                self.assertIsNotNone(process.returncode)
+
+    async def test_funnel_not_turned_on_says_where_to_turn_it_on(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tunnel = public_tunnel.TailscaleFunnel(fake_tailscale(Path(directory), funnel="enable"))
+            with self.assertRaises(RuntimeError) as raised:
+                await tunnel.start(4321, timeout=10)
+            self.assertIn("https://login.tailscale.com/f/funnel?node=abc", str(raised.exception))
+            self.assertIsNone(tunnel.process)
+
+    async def test_exiting_early_reports_what_it_said(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tunnel = public_tunnel.TailscaleFunnel(fake_tailscale(Path(directory), funnel="denied"))
+            with self.assertRaises(RuntimeError) as raised:
+                await tunnel.start(4321, timeout=10)
+            self.assertIn("serve config denied", str(raised.exception))
+
+    async def test_not_connected_to_tailscale_is_an_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            tunnel = public_tunnel.TailscaleFunnel(fake_tailscale(Path(directory), running=False))
+            with self.assertRaises(RuntimeError):
+                await tunnel.start(4321, timeout=10)
+            self.assertFalse((Path(directory) / "args").exists())
+
+    def test_only_funnels_ports(self):
+        with self.assertRaises(ValueError):
+            public_tunnel.TailscaleFunnel("tailscale", 8080)
+
+    def test_each_scenario_has_its_own_port_unless_given(self):
+        def tunnel(*argv):
+            args = web_server.parse_args(["--public", "--public-via", "tailscale", *argv])
+            with unittest.mock.patch.object(public_tunnel, "find_tailscale", return_value="tailscale"):
+                return web_server.public_tunnel_for(args)
+
+        ports = {scenario: tunnel("--scenario", scenario).https_port
+                 for scenario in web_server.FUNNEL_PORT_BY_SCENARIO}
+        self.assertEqual(len(set(ports.values())), len(ports))
+        self.assertEqual(tunnel("--scenario", "footprints", "--funnel-port", "10000").https_port, 10000)
+        args = web_server.parse_args(["--public"])
+        with unittest.mock.patch.object(public_tunnel, "find_cloudflared", return_value="cloudflared"):
+            self.assertIsInstance(web_server.public_tunnel_for(args), public_tunnel.QuickTunnel)
 
 
 class TunnelDyingTests(unittest.IsolatedAsyncioTestCase):
